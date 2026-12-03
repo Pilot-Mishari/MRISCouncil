@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import StudentHoursSearch from "@/components/StudentHoursSearch";
 
 export default function VolunteerPage() {
   const supabase = supabaseBrowser();
@@ -126,14 +127,18 @@ export default function VolunteerPage() {
             </tr>
           </thead>
           <tbody>
-            {leaderboard.map((r, i) => (
+            {leaderboard.slice(3, 10).map((r, i) => (
               <tr key={r.student_name} className="border-b border-blue-100 dark:border-blue-900">
-                <td className="py-3">{i + 1}</td><td className="font-bold">{r.student_name}</td>
+                <td className="py-3">{i + 4}</td><td className="font-bold">{r.student_name}</td>
                 <td className="font-black text-blue-600">{r.hours}</td><td className="text-blue-700/70">{r.events}</td>
               </tr>
             ))}
           </tbody>
         </table>
+      </section>
+
+      <section className="mt-16">
+        <StudentHoursSearch />
       </section>
 
       {registerFor && (

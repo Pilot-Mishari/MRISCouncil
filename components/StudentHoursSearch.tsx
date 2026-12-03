@@ -1,0 +1,210 @@
+"use client";
+import { useEffect, useState } from "react";
+import { supabaseBrowser } from "@/lib/supabase/client";
+
+type StudentHit = {
+  student_id: string;
+  full_name: string;
+  school_id: string;
+  class_name: string | null;
+  total_hours: number | string;
+};
+
+type HourRow = {
+  activity: string;
+  served_on: string | null;
+  department_slug: string | null;
+  hours: number | string;
+};
+
+const num = (value: number | string) => Number(value) || 0;
+
+export default function StudentHoursSearch() {
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<StudentHit[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [selected, setSelected] = useState<StudentHit | null>(null);
+  const [hours, setHours] = useState<HourRow[]>([]);
+  const [loadingHours, setLoadingHours] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const term = query.trim();
+    if (term.length < 2 || (selected && term === selected.full_name)) return;
+
+    let cancelled = false;
+
+    const timer = setTimeout(async () => {
+      setSearching(true);
+      const { data, error } = await supabaseBrowser().rpc("search_volunteer_students", { p_query: term });
+      if (cancelled) return;
+
+      if (error) {
+        console.error("Student hours search failed:", error);
+        setResults([]);
+        setError(
+          error.code === "PGRST202"
+            ? "Hours search isn't set up yet — run supabase/volunteer-hours-lookup.sql in Supabase."
+            : "Couldn't search right now. Please try again.",
+        );
+      } else {
+        setResults((data ?? []) as StudentHit[]);
+        setError("");
+      }
+      setSearching(false);
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [query, selected]);
+
+  const pick = async (student: StudentHit) => {
+    setSelected(student);
+    setResults([]);
+    setQuery(student.full_name);
+    setError("");
+    setHours([]);
+    setLoadingHours(true);
+
+    const { data, error } = await supabaseBrowser().rpc("volunteer_student_hours", {
+      p_student_id: student.student_id,
+    });
+
+    setLoadingHours(false);
+    if (error) {
+      console.error("Failed to load student hours:", error);
+      setError("Couldn't load hours for that student. Please try again.");
+      return;
+    }
+    setHours((data ?? []) as HourRow[]);
+  };
+
+  const reset = () => {
+    setQuery("");
+    setSelected(null);
+    setHours([]);
+    setResults([]);
+    setError("");
+  };
+
+  const total = selected ? num(selected.total_hours) : 0;
+
+  return (
+    <div className="card p-6">
+      <h3 className="font-black uppercase text-sm text-blue-900 dark:text-blue-100">Find your hours</h3>
+      <p className="text-xs text-blue-700/70 dark:text-blue-300/70 mt-1 mb-4">
+        Search by your name, school ID or user ID to see your verified volunteer hours.
+      </p>
+
+      <div className="relative">
+        <input
+          type="search"
+          placeholder="Your name, school ID or user ID"
+          aria-label="Search volunteers by name, school ID or user ID"
+          autoComplete="off"
+          value={query}
+          onChange={(e) => {
+            const value = e.target.value;
+            setSelected(null);
+            setHours([]);
+            setError("");
+            setQuery(value);
+            if (value.trim().length < 2) {
+              setResults([]);
+              setSearching(false);
+            }
+          }}
+          className="w-full border rounded-xl px-3 py-2.5 bg-transparent text-blue-900 dark:text-blue-100 placeholder:text-blue-900/40 dark:placeholder:text-blue-100/40"
+        />
+
+        {selected && (
+          <button
+            type="button"
+            onClick={reset}
+            aria-label="Clear search"
+            className="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-bold text-blue-700/70 dark:text-blue-300/70 px-2 py-1"
+          >
+            Clear
+          </button>
+        )}
+
+        {!selected && results.length > 0 && (
+          <div className="mt-2 border rounded-xl divide-y overflow-hidden">
+            {results.map((s) => (
+              <button
+                key={s.student_id}
+                type="button"
+                onClick={() => pick(s)}
+                className="w-full text-left px-3 py-2.5 hover:bg-blue-50 dark:hover:bg-blue-900/30"
+              >
+                <p className="font-bold text-sm text-blue-900 dark:text-blue-100">{s.full_name}</p>
+                <p className="text-xs text-blue-700/70 dark:text-blue-300/70">
+                  {s.school_id}
+                  {s.class_name ? ` · ${s.class_name}` : ""} · {num(s.total_hours)}h
+                </p>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {!selected && searching && !results.length && (
+          <p className="mt-2 text-xs text-blue-700/70 dark:text-blue-300/70">Searching…</p>
+        )}
+
+        {!selected && !searching && query.trim().length >= 2 && !results.length && !error && (
+          <p className="mt-2 text-xs text-blue-700/70 dark:text-blue-300/70">No volunteer matches that search.</p>
+        )}
+      </div>
+
+      {error && <p className="mt-3 text-xs text-bad">{error}</p>}
+
+      {selected && (
+        <div className="mt-5">
+          <div className="flex flex-col sm:flex-row sm:justify-between sm:items-baseline gap-1">
+            <div>
+              <p className="font-black text-lg text-blue-900 dark:text-blue-100">{selected.full_name}</p>
+              <p className="text-xs text-blue-700/70 dark:text-blue-300/70">
+                {selected.school_id}
+                {selected.class_name ? ` · ${selected.class_name}` : ""}
+              </p>
+            </div>
+            <p className="text-sm font-bold text-blue-900 dark:text-blue-100">
+              <span className="text-blue-600 text-2xl font-black">{total}</span> total hours
+            </p>
+          </div>
+
+          {loadingHours ? (
+            <p className="mt-4 text-xs text-blue-700/70 dark:text-blue-300/70">Loading hours…</p>
+          ) : hours.length ? (
+            <div className="mt-4 overflow-x-auto -mx-4 px-4">
+              <table className="w-full text-xs min-w-[420px]">
+                <thead>
+                  <tr className="text-left text-blue-700/60 dark:text-blue-300/60 uppercase tracking-widest border-t border-blue-100 dark:border-blue-900">
+                    <th className="py-2">Activity</th>
+                    <th>Date</th>
+                    <th>Department</th>
+                    <th>Hours</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {hours.map((h, i) => (
+                    <tr key={`${h.activity}-${h.served_on ?? ""}-${i}`} className="border-t border-blue-100 dark:border-blue-900">
+                      <td className="py-2 font-bold text-blue-900 dark:text-blue-100">{h.activity}</td>
+                      <td className="text-blue-700/80 dark:text-blue-300/80">{h.served_on ?? "—"}</td>
+                      <td className="text-blue-700/80 dark:text-blue-300/80 capitalize">{h.department_slug ?? "—"}</td>
+                      <td className="font-black text-blue-600">{num(h.hours)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="mt-4 text-xs text-blue-700/70 dark:text-blue-300/70">No hours logged yet.</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

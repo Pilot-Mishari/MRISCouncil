@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { supabaseServer } from "@/lib/supabase/server";
 import Reveal from "@/components/Reveal";
+import WelcomeDialog from "@/components/WelcomeDialog";
 import { formatDateOnly, formatDateTime } from "@/lib/format";
 
 export default async function Home() {
@@ -39,6 +40,7 @@ export default async function Home() {
 
   return (
     <div>
+      <WelcomeDialog />
       {/* with a photo of the week, the hero is a little shorter so the top of the photo peeks in at the bottom of the screen */}
       <section className={`relative ${photo ? "min-h-[calc(100vh-68px-9rem)]" : "min-h-[calc(100vh-68px)]"} flex items-center justify-center text-center px-4 overflow-hidden`}>
         <div aria-hidden className="blob pointer-events-none absolute -top-20 -left-20 w-[420px] h-[420px] rounded-full bg-blue-400/20 blur-3xl" />

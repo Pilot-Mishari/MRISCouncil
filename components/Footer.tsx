@@ -25,11 +25,11 @@ const SOCIALS = [
 
 export default function Footer() {
   return (
-    <footer className="w-full bg-[#020d1d] text-center">
-      <div className="mx-auto max-w-5xl rounded-3xl bg-[#020d1d] px-6 py-10 text-center shadow-xl shadow-blue-950/20 sm:px-10">
+    <footer className="w-full bg-white text-center dark:bg-[#020d1d]">
+      <div className="mx-auto max-w-5xl rounded-3xl bg-white px-6 py-10 text-center shadow-xl shadow-blue-950/5 dark:bg-[#020d1d] dark:shadow-blue-950/20 sm:px-10">
         <Link href="/" className="inline-flex items-center gap-2">
           <span className="grid h-8 w-8 place-items-center rounded-lg bg-[#1e7bf2] text-sm font-black text-white">M</span>
-          <span className="text-lg font-black uppercase tracking-[0.08em] text-[#dfeeff]">MRIS Council</span>
+          <span className="text-lg font-black uppercase tracking-[0.08em] text-blue-900 dark:text-[#dfeeff]">MRIS Council</span>
         </Link>
 
         <nav className="mt-7 flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
@@ -37,7 +37,7 @@ export default function Footer() {
             <Link
               key={l.href}
               href={l.href}
-              className="text-sm font-medium text-blue-200/80 transition hover:text-white"
+              className="text-sm font-medium text-blue-700/80 transition hover:text-blue-900 dark:text-blue-200/80 dark:hover:text-white"
             >
               {l.label}
             </Link>
@@ -52,7 +52,7 @@ export default function Footer() {
               target="_blank"
               rel="noreferrer"
               aria-label={s.label}
-              className="grid h-9 w-9 place-items-center rounded-full border border-blue-100/10 text-blue-200/80 transition hover:border-[#1e7bf2] hover:text-white"
+              className="grid h-9 w-9 place-items-center rounded-full border border-blue-100 text-blue-600/80 transition hover:border-[#1e7bf2] hover:text-[#1e7bf2] dark:border-blue-100/10 dark:text-blue-200/80 dark:hover:text-white"
             >
               <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4">
                 <path d={s.path} />
@@ -61,18 +61,18 @@ export default function Footer() {
           ))}
         </div>
 
-        <div className="mt-8 border-t border-blue-100/10 pt-5 text-xs text-blue-300/60">
+        <div className="mt-8 border-t border-blue-100 pt-5 text-xs text-blue-700/60 dark:border-blue-100/10 dark:text-blue-300/60">
           <p>
             Built by{" "}
-            <a href="https://github.com/dudydady8" target="_blank" rel="noreferrer" className="font-semibold text-blue-200/80 hover:text-white">
+            <a href="https://github.com/dudydady8" target="_blank" rel="noreferrer" className="font-semibold text-blue-900/80 hover:text-blue-900 dark:text-blue-200/80 dark:hover:text-white">
               Abdulrehman Turkestani
             </a>
             ,{" "}
-            <a href="https://github.com/Pilot-Mishari" target="_blank" rel="noreferrer" className="font-semibold text-blue-200/80 hover:text-white">
+            <a href="https://github.com/Pilot-Mishari" target="_blank" rel="noreferrer" className="font-semibold text-blue-900/80 hover:text-blue-900 dark:text-blue-200/80 dark:hover:text-white">
               Shayan Saeed
             </a>{" "}
             &{" "}
-            <a href="https://github.com/rayandastas-dot" target="_blank" rel="noreferrer" className="font-semibold text-blue-200/80 hover:text-white">
+            <a href="https://github.com/rayandastas-dot" target="_blank" rel="noreferrer" className="font-semibold text-blue-900/80 hover:text-blue-900 dark:text-blue-200/80 dark:hover:text-white">
               Rayan Dasta
             </a>
           </p>
