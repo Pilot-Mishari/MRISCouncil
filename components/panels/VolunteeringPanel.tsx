@@ -20,6 +20,9 @@ export default function VolunteeringPanel() {
   const [lookupResults, setLookupResults] = useState<any[]>([]);
   const [lookupSelected, setLookupSelected] = useState<any | null>(null);
   const [lookupHistory, setLookupHistory] = useState<any[]>([]);
+  const [editingHours, setEditingHours] = useState<Record<string, string>>({});
+  const [busyRow, setBusyRow] = useState<string | null>(null);
+  const [lookupMsg, setLookupMsg] = useState("");
 
   const [copyOppId, setCopyOppId] = useState("");
   const [copied, setCopied] = useState(false);
@@ -213,17 +216,70 @@ export default function VolunteeringPanel() {
     setLookupResults(data ?? []);
   };
 
-  const lookupSelect = async (student: any) => {
-    setLookupSelected(student);
-    setLookupResults([]);
-    const { data, error } = await supabase.from("volunteer_hours").select("event, hours, served_on, department_slug").eq("student_id", student.id).order("served_on", { ascending: false });
+  const loadHistory = async (studentId: string) => {
+    const { data, error } = await supabase
+      .from("volunteer_hours")
+      .select("id, event, hours, served_on, department_slug")
+      .eq("student_id", studentId)
+      .order("served_on", { ascending: false });
     if (error) {
       console.error("Failed to load student history:", error);
       setLookupHistory([]);
+      setLookupMsg("Couldn't load this student's hours.");
       return;
     }
     setLookupHistory(data ?? []);
   };
+
+  const lookupSelect = async (student: any) => {
+    setLookupSelected(student);
+    setLookupResults([]);
+    setEditingHours({});
+    setLookupMsg("");
+    await loadHistory(student.id);
+  };
+
+  const saveHours = async (row: any) => {
+    const raw = editingHours[row.id];
+    const value = Number(raw);
+    if (raw === undefined || raw.trim() === "" || Number.isNaN(value) || value < 0) {
+      setLookupMsg("Enter a valid number of hours first.");
+      return;
+    }
+    setBusyRow(row.id);
+    setLookupMsg("");
+    const { error } = await supabase.from("volunteer_hours").update({ hours: value }).eq("id", row.id);
+    setBusyRow(null);
+    if (error) {
+      console.error("Failed to update hours:", error);
+      setLookupMsg(error.message);
+      return;
+    }
+    setEditingHours((prev) => {
+      const next = { ...prev };
+      delete next[row.id];
+      return next;
+    });
+    setLookupMsg("Hours updated.");
+    if (lookupSelected) await loadHistory(lookupSelected.id);
+  };
+
+  const deleteHours = async (row: any) => {
+    if (!window.confirm(`Delete ${Number(row.hours)} hours for ${row.event || "this entry"}?`)) return;
+    setBusyRow(row.id);
+    setLookupMsg("");
+    const { error } = await supabase.from("volunteer_hours").delete().eq("id", row.id);
+    setBusyRow(null);
+    if (error) {
+      console.error("Failed to delete hours:", error);
+      setLookupMsg(error.message);
+      return;
+    }
+    if (lookupSelected) await loadHistory(lookupSelected.id);
+    setLookupMsg("Entry deleted.");
+  };
+
+  const totalLookupHours = lookupHistory.reduce((sum, h) => sum + Number(h.hours), 0);
 
   const copySelectedList = async () => {
     if (!copyOppId) return;
@@ -381,7 +437,8 @@ export default function VolunteeringPanel() {
       </div>
 
       <div className="card p-6">
-        <h3 className="font-black uppercase text-sm mb-4">Look up a student</h3>
+        <h3 className="font-black uppercase text-sm mb-1">Student hours</h3>
+        <p className="text-xs text-blue-700/70 dark:text-blue-300/70 mb-4">Search a student to see every entry. Change a number and save it, or delete a wrong entry.</p>
         <input placeholder="Search by name or school ID" onChange={(e) => lookupSearch(e.target.value)}
           className="w-full border rounded-xl px-3 py-2.5 bg-transparent text-blue-900 dark:text-blue-100 placeholder:text-blue-900/40 dark:placeholder:text-blue-100/40" />
 
@@ -397,38 +454,81 @@ export default function VolunteeringPanel() {
         )}
 
         {lookupSelected && (
-          <div className="mt-4">
-            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-baseline gap-1 mb-3">
+          <div className="mt-4 rounded-2xl border border-blue-100 dark:border-blue-900 p-4 sm:p-5">
+            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-baseline gap-1">
               <div>
-                <p className="font-black text-lg">{lookupSelected.full_name}</p>
-                <p className="text-xs text-blue-700/70">{lookupSelected.school_id}{lookupSelected.class_name ? ` · ${lookupSelected.class_name}` : ""}</p>
+                <p className="font-black text-lg text-blue-900 dark:text-blue-100">{lookupSelected.full_name}</p>
+                <p className="text-xs text-blue-700/70 dark:text-blue-300/70">
+                  {lookupSelected.school_id}{lookupSelected.class_name ? ` · ${lookupSelected.class_name}` : ""}
+                </p>
               </div>
-              <p className="text-sm font-bold">
-                <span className="text-blue-600 text-xl">{lookupHistory.reduce((sum, h) => sum + Number(h.hours), 0)}</span> total hours
+              <p className="text-sm font-bold text-blue-900 dark:text-blue-100">
+                <span className="text-blue-600 text-2xl font-black">{totalLookupHours}</span> total hours
+                <span className="text-xs text-blue-700/70 dark:text-blue-300/70"> · {lookupHistory.length} {lookupHistory.length === 1 ? "entry" : "entries"}</span>
               </p>
             </div>
 
             {lookupHistory.length ? (
-              <div className="overflow-x-auto -mx-4 px-4">
-                <table className="w-full text-xs min-w-[420px]">
+              <div className="overflow-x-auto -mx-4 px-4 mt-3">
+                <table className="w-full text-xs min-w-[560px]">
                   <thead>
                     <tr className="text-left text-blue-700/60 dark:text-blue-300/60 uppercase tracking-widest border-t border-blue-100 dark:border-blue-900">
-                      <th className="py-1.5">Event</th><th>Date</th><th>Department</th><th>Hours</th>
+                      <th className="py-2">Event</th><th>Date</th><th>Department</th><th>Hours</th><th>Actions</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {lookupHistory.map((h, i) => (
-                      <tr key={i} className="border-t border-blue-100 dark:border-blue-900">
-                        <td className="py-2">{h.event}</td><td className="text-blue-700/80">{h.served_on}</td>
-                        <td className="text-blue-700/80">{h.department_slug}</td><td className="font-black text-blue-600">{h.hours}</td>
-                      </tr>
-                    ))}
+                    {lookupHistory.map((h: any) => {
+                      const saved = String(Number(h.hours));
+                      const draft = editingHours[h.id] ?? saved;
+                      const changed = draft !== saved;
+
+                      return (
+                        <tr key={h.id} className="border-t border-blue-100 dark:border-blue-900">
+                          <td className="py-2 font-bold text-blue-900 dark:text-blue-100">{h.event || "Volunteer activity"}</td>
+                          <td className="text-blue-700/80 dark:text-blue-300/80">{h.served_on ?? "—"}</td>
+                          <td className="text-blue-700/80 dark:text-blue-300/80 capitalize">{h.department_slug ?? "—"}</td>
+                          <td>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.5"
+                              value={draft}
+                              aria-label={`Hours for ${h.event || "this entry"}`}
+                              onChange={(e) => setEditingHours({ ...editingHours, [h.id]: e.target.value })}
+                              className="w-20 border rounded-lg px-2 py-1.5 bg-transparent text-blue-900 dark:text-blue-100"
+                            />
+                          </td>
+                          <td>
+                            <div className="flex gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => saveHours(h)}
+                                disabled={!changed || busyRow === h.id}
+                                className="text-xs font-bold px-2.5 py-1.5 rounded-lg bg-blue-900 text-white disabled:opacity-40 whitespace-nowrap"
+                              >
+                                {busyRow === h.id ? "Saving…" : "Save"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => deleteHours(h)}
+                                disabled={busyRow === h.id}
+                                className="text-xs font-bold px-2.5 py-1.5 rounded-lg border text-bad disabled:opacity-40 whitespace-nowrap"
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
             ) : (
-              <p className="text-xs text-blue-700/70">No hours logged yet.</p>
+              <p className="text-xs text-blue-700/70 dark:text-blue-300/70 mt-3">No hours logged yet.</p>
             )}
+
+            {lookupMsg && <p className="text-xs mt-3 text-blue-700 dark:text-blue-300">{lookupMsg}</p>}
           </div>
         )}
       </div>

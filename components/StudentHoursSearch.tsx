@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
 
 type StudentHit = {
@@ -28,37 +28,50 @@ export default function StudentHoursSearch() {
   const [loadingHours, setLoadingHours] = useState(false);
   const [error, setError] = useState("");
 
+  // Only the newest request is allowed to write results.
+  const requestId = useRef(0);
+
+  const runSearch = useCallback(async (term: string) => {
+    const id = ++requestId.current;
+    setSearching(true);
+
+    const { data, error } = await supabaseBrowser().rpc("search_volunteer_students", { p_query: term });
+    if (id !== requestId.current) return;
+
+    if (error) {
+      console.error("Student hours search failed:", error);
+      setResults([]);
+      setError(
+        error.code === "PGRST202"
+          ? "Hours search isn't set up yet — run supabase/volunteer-hours-lookup.sql in Supabase."
+          : "Couldn't search right now. Please try again.",
+      );
+    } else {
+      setResults((data ?? []) as StudentHit[]);
+      setError("");
+    }
+    setSearching(false);
+  }, []);
+
   useEffect(() => {
     const term = query.trim();
     if (term.length < 2 || (selected && term === selected.full_name)) return;
 
-    let cancelled = false;
+    const timer = setTimeout(() => { runSearch(term); }, 300);
+    return () => clearTimeout(timer);
+  }, [query, selected, runSearch]);
 
-    const timer = setTimeout(async () => {
-      setSearching(true);
-      const { data, error } = await supabaseBrowser().rpc("search_volunteer_students", { p_query: term });
-      if (cancelled) return;
-
-      if (error) {
-        console.error("Student hours search failed:", error);
-        setResults([]);
-        setError(
-          error.code === "PGRST202"
-            ? "Hours search isn't set up yet — run supabase/volunteer-hours-lookup.sql in Supabase."
-            : "Couldn't search right now. Please try again.",
-        );
-      } else {
-        setResults((data ?? []) as StudentHit[]);
-        setError("");
-      }
-      setSearching(false);
-    }, 300);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [query, selected]);
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const term = query.trim();
+    if (term.length < 2) {
+      setError("Type at least 2 characters.");
+      return;
+    }
+    if (selected) return;
+    setError("");
+    runSearch(term);
+  };
 
   const pick = async (student: StudentHit) => {
     setSelected(student);
@@ -98,38 +111,57 @@ export default function StudentHoursSearch() {
         Search by your name, school ID or user ID to see your verified volunteer hours.
       </p>
 
-      <div className="relative">
-        <input
-          type="search"
-          placeholder="Your name, school ID or user ID"
-          aria-label="Search volunteers by name, school ID or user ID"
-          autoComplete="off"
-          value={query}
-          onChange={(e) => {
-            const value = e.target.value;
-            setSelected(null);
-            setHours([]);
-            setError("");
-            setQuery(value);
-            if (value.trim().length < 2) {
-              setResults([]);
-              setSearching(false);
-            }
-          }}
-          className="w-full border rounded-xl px-3 py-2.5 bg-transparent text-blue-900 dark:text-blue-100 placeholder:text-blue-900/40 dark:placeholder:text-blue-100/40"
-        />
+      <form onSubmit={submit} className="flex flex-col sm:flex-row gap-2">
+        <div className="relative flex-1">
+          <input
+            type="search"
+            placeholder="Your name, school ID or user ID"
+            aria-label="Search volunteers by name, school ID or user ID"
+            autoComplete="off"
+            value={query}
+            onChange={(e) => {
+              const value = e.target.value;
+              setSelected(null);
+              setHours([]);
+              setError("");
+              setQuery(value);
+              if (value.trim().length < 2) {
+                setResults([]);
+                setSearching(false);
+              }
+            }}
+            className="w-full border rounded-xl px-3 py-2.5 bg-transparent text-blue-900 dark:text-blue-100 placeholder:text-blue-900/40 dark:placeholder:text-blue-100/40"
+          />
 
-        {selected && (
-          <button
-            type="button"
-            onClick={reset}
-            aria-label="Clear search"
-            className="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-bold text-blue-700/70 dark:text-blue-300/70 px-2 py-1"
-          >
-            Clear
-          </button>
-        )}
+          {selected && (
+            <button
+              type="button"
+              onClick={reset}
+              aria-label="Clear search"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-bold text-blue-700/70 dark:text-blue-300/70 px-2 py-1"
+            >
+              Clear
+            </button>
+          )}
+        </div>
 
+        <button
+          type="submit"
+          disabled={searching || query.trim().length < 2}
+          className="bg-blue-900 text-white px-5 py-2.5 rounded-xl font-bold text-sm uppercase tracking-wider hover:bg-blue-800 disabled:opacity-70 flex items-center justify-center gap-2"
+        >
+          {searching ? (
+            <>
+              <span aria-hidden="true" className="h-4 w-4 rounded-full border-2 border-white/40 border-t-white animate-spin" />
+              Searching…
+            </>
+          ) : (
+            "Search"
+          )}
+        </button>
+      </form>
+
+      <div>
         {!selected && results.length > 0 && (
           <div className="mt-2 border rounded-xl divide-y overflow-hidden">
             {results.map((s) => (
