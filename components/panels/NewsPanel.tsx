@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import ButtonSpinner from "@/components/ButtonSpinner";
 
 export default function NewsPanel() {
   const supabase = supabaseBrowser();
@@ -9,6 +10,9 @@ export default function NewsPanel() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [content, setContent] = useState("");
   const [extracting, setExtracting] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [savingContent, setSavingContent] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
 
   const refresh = async () => {
@@ -19,7 +23,9 @@ export default function NewsPanel() {
 
   const addDraft = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (creating) return;
     setMsg("");
+    setCreating(true);
     const { data: { user } } = await supabase.auth.getUser();
     const { error } = await supabase.from("news_papers").insert({
       title: newPaper.title.trim(),
@@ -27,6 +33,7 @@ export default function NewsPanel() {
       status: "draft",
       created_by: user?.id ?? null,
     });
+    setCreating(false);
 
     if (error) {
       setMsg(error.message);
@@ -41,7 +48,10 @@ export default function NewsPanel() {
   const openEditor = (p: any) => { setEditingId(p.id); setContent(p.content ?? ""); };
 
   const saveContent = async () => {
+    if (savingContent) return;
+    setSavingContent(true);
     const { error } = await supabase.from("news_papers").update({ content }).eq("id", editingId);
+    setSavingContent(false);
     if (error) {
       setMsg(error.message);
       return;
@@ -52,7 +62,10 @@ export default function NewsPanel() {
   };
 
   const finalize = async (id: string) => {
+    if (busyId) return;
+    setBusyId(id);
     const { error } = await supabase.from("news_papers").update({ status: "published", published_at: new Date().toISOString() }).eq("id", id);
+    setBusyId(null);
     if (error) {
       setMsg(error.message);
       return;
@@ -60,7 +73,13 @@ export default function NewsPanel() {
     refresh();
   };
 
-  const remove = async (id: string) => { await supabase.from("news_papers").delete().eq("id", id); refresh(); };
+  const remove = async (id: string) => {
+    if (busyId) return;
+    setBusyId(id);
+    await supabase.from("news_papers").delete().eq("id", id);
+    setBusyId(null);
+    refresh();
+  };
 
   const uploadFile = async (file: File) => {
     setExtracting(true);
@@ -83,7 +102,9 @@ export default function NewsPanel() {
         <h3 className="font-black uppercase text-sm">Start a new draft</h3>
         <input placeholder="Issue title" value={newPaper.title} onChange={(e) => setNewPaper({ ...newPaper, title: e.target.value })} className="w-full border rounded-xl px-3 py-2 bg-transparent" />
         <input type="date" value={newPaper.due_date} onChange={(e) => setNewPaper({ ...newPaper, due_date: e.target.value })} className="w-full border rounded-xl px-3 py-2 bg-transparent" />
-        <button className="bg-blue-900 text-white px-5 py-2.5 rounded-xl font-bold text-sm">Create draft</button>
+        <button disabled={creating} className="bg-blue-900 text-white px-5 py-2.5 rounded-xl font-bold text-sm disabled:opacity-70 inline-flex items-center justify-center gap-2 min-w-[110px]">
+          {creating ? <ButtonSpinner label="Creating draft…" /> : "Create draft"}
+        </button>
       </form>
 
       <div className="card p-6">
@@ -98,8 +119,12 @@ export default function NewsPanel() {
                 </div>
                 <div className="flex gap-2">
                   <button onClick={() => openEditor(p)} className="text-xs font-bold border rounded-lg px-3 py-1.5">Continue draft</button>
-                  <button onClick={() => finalize(p.id)} className="text-xs font-bold bg-ok text-white rounded-lg px-3 py-1.5">Finalize & publish</button>
-                  <button onClick={() => remove(p.id)} className="text-xs font-bold text-bad">Delete</button>
+                  <button onClick={() => finalize(p.id)} disabled={busyId === p.id} className="text-xs font-bold bg-ok text-white rounded-lg px-3 py-1.5 disabled:opacity-70 inline-flex items-center gap-1.5">
+                    {busyId === p.id ? <ButtonSpinner label="Publishing…" /> : "Finalize & publish"}
+                  </button>
+                  <button onClick={() => remove(p.id)} disabled={busyId === p.id} className="text-xs font-bold text-bad disabled:opacity-60 inline-flex items-center gap-1">
+                    {busyId === p.id ? <ButtonSpinner label="Deleting…" /> : "Delete"}
+                  </button>
                 </div>
               </div>
 
@@ -113,7 +138,9 @@ export default function NewsPanel() {
                   {extracting && <p className="text-xs text-blue-700/70">Reading file...</p>}
                   <textarea value={content} onChange={(e) => setContent(e.target.value)} rows={12}
                     className="w-full border rounded-xl px-3 py-2 text-sm bg-transparent" placeholder="Paper content..." />
-                  <button onClick={saveContent} className="bg-blue-900 text-white px-4 py-2 rounded-lg text-sm font-bold">Save draft</button>
+                  <button onClick={saveContent} disabled={savingContent} className="bg-blue-900 text-white px-4 py-2 rounded-lg text-sm font-bold disabled:opacity-70 inline-flex items-center justify-center gap-2 min-w-[110px]">
+                    {savingContent ? <ButtonSpinner label="Saving…" /> : "Save draft"}
+                  </button>
                   {msg && <p className="text-xs text-blue-700 dark:text-blue-300">{msg}</p>}
                 </div>
               )}
