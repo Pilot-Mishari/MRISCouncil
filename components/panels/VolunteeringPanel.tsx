@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { useAuth } from "@/lib/auth";
 import StudentSearchPicker from "@/components/StudentSearchPicker";
+import ButtonSpinner from "@/components/ButtonSpinner";
 
 export default function VolunteeringPanel() {
   const supabase = supabaseBrowser();
@@ -22,7 +23,15 @@ export default function VolunteeringPanel() {
   const [lookupHistory, setLookupHistory] = useState<any[]>([]);
   const [editingHours, setEditingHours] = useState<Record<string, string>>({});
   const [busyRow, setBusyRow] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<"save" | "delete" | null>(null);
   const [lookupMsg, setLookupMsg] = useState("");
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [addingOpp, setAddingOpp] = useState(false);
+  const [logging, setLogging] = useState(false);
+  const [busyOppId, setBusyOppId] = useState<string | null>(null);
+  const [busyOppAction, setBusyOppAction] = useState<"toggle" | "delete" | null>(null);
+  const [busyAppId, setBusyAppId] = useState<string | null>(null);
+  const [copying, setCopying] = useState(false);
 
   const [copyOppId, setCopyOppId] = useState("");
   const [copied, setCopied] = useState(false);
@@ -56,6 +65,8 @@ export default function VolunteeringPanel() {
 
   const addOpportunity = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (addingOpp) return;
+    setAddingOpp(true);
     const target = department === "council" ? form.department_slug : (department === "volunteer" ? "volunteer" : department);
     const { error } = await supabase.from("opportunities").insert({
       title: form.title, description: form.description, event_date: form.event_date,
@@ -63,25 +74,42 @@ export default function VolunteeringPanel() {
       hours_awarded: form.hours_awarded !== "" ? Number(form.hours_awarded) : 0,
       department_slug: target,
     });
+    setAddingOpp(false);
     setMsg(error ? error.message : "Opportunity added.");
     if (!error) { setForm({ title: "", description: "", event_date: "", location: "", slots: "", hours_awarded: "", department_slug: department ?? "" }); refresh(); }
   };
 
   const toggleOpen = async (o: any) => {
+    if (busyOppId) return;
+    setBusyOppId(o.id);
+    setBusyOppAction("toggle");
     await supabase.from("opportunities").update({ applications_open: !o.applications_open }).eq("id", o.id);
+    setBusyOppId(null);
+    setBusyOppAction(null);
     refresh();
   };
 
-  const remove = async (id: string) => { await supabase.from("opportunities").delete().eq("id", id); refresh(); };
+  const remove = async (id: string) => {
+    if (busyOppId) return;
+    setBusyOppId(id);
+    setBusyOppAction("delete");
+    await supabase.from("opportunities").delete().eq("id", id);
+    setBusyOppId(null);
+    setBusyOppAction(null);
+    refresh();
+  };
 
   const logHours = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (logging) return;
     if (!log.student) { setMsg("Pick a student from search results first."); return; }
+    setLogging(true);
     const { data: { user } } = await supabase.auth.getUser();
     const { error } = await supabase.from("volunteer_hours").insert({
       student_id: log.student.id, hours: Number(log.hours), event: log.event,
       department_slug: department, logged_by: user?.id,
     });
+    setLogging(false);
     setMsg(error ? error.message : "Hours logged.");
     if (!error) setLog({ student: null, hours: "", event: "" });
   };
@@ -152,6 +180,8 @@ export default function VolunteeringPanel() {
   };
 
   const toggleSelected = async (oppId: string, appId: string, current: boolean) => {
+    if (busyAppId) return;
+    setBusyAppId(appId);
     const opp = opps.find((o) => o.id === oppId);
     const nextSelected = !current;
 
@@ -194,6 +224,7 @@ export default function VolunteeringPanel() {
       ...applicants,
       [oppId]: applicants[oppId].map((a) => a.appId === appId ? { ...a, selected: nextSelected } : a),
     });
+    setBusyAppId(null);
   };
 
   const lookupSearch = async (q: string) => {
@@ -236,7 +267,10 @@ export default function VolunteeringPanel() {
     setLookupResults([]);
     setEditingHours({});
     setLookupMsg("");
+    setLookupHistory([]);
+    setLoadingHistory(true);
     await loadHistory(student.id);
+    setLoadingHistory(false);
   };
 
   const saveHours = async (row: any) => {
@@ -247,9 +281,11 @@ export default function VolunteeringPanel() {
       return;
     }
     setBusyRow(row.id);
+    setBusyAction("save");
     setLookupMsg("");
     const { error } = await supabase.from("volunteer_hours").update({ hours: value }).eq("id", row.id);
     setBusyRow(null);
+    setBusyAction(null);
     if (error) {
       console.error("Failed to update hours:", error);
       setLookupMsg(error.message);
@@ -267,9 +303,11 @@ export default function VolunteeringPanel() {
   const deleteHours = async (row: any) => {
     if (!window.confirm(`Delete ${Number(row.hours)} hours for ${row.event || "this entry"}?`)) return;
     setBusyRow(row.id);
+    setBusyAction("delete");
     setLookupMsg("");
     const { error } = await supabase.from("volunteer_hours").delete().eq("id", row.id);
     setBusyRow(null);
+    setBusyAction(null);
     if (error) {
       console.error("Failed to delete hours:", error);
       setLookupMsg(error.message);
@@ -282,8 +320,9 @@ export default function VolunteeringPanel() {
   const totalLookupHours = lookupHistory.reduce((sum, h) => sum + Number(h.hours), 0);
 
   const copySelectedList = async () => {
-    if (!copyOppId) return;
+    if (!copyOppId || copying) return;
     setCopied(false);
+    setCopying(true);
     const rows = applicants[copyOppId] ?? await fetchApplicants(copyOppId);
     if (!applicants[copyOppId]) setApplicants({ ...applicants, [copyOppId]: rows });
 
@@ -301,6 +340,7 @@ export default function VolunteeringPanel() {
       setMsg("Couldn't copy automatically — long-press the text below to copy manually.");
       setMsg(text);
     }
+    setCopying(false);
   };
 
   return (
@@ -320,7 +360,9 @@ export default function VolunteeringPanel() {
           <input placeholder="Location" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} className="w-full border rounded-xl px-3 py-2.5 bg-transparent" />
           <input type="number" placeholder="Slots (optional)" value={form.slots} onChange={(e) => setForm({ ...form, slots: e.target.value })} className="w-full border rounded-xl px-3 py-2.5 bg-transparent" />
           <input type="number" min="0" step="0.5" placeholder="Hours awarded if accepted" value={form.hours_awarded} onChange={(e) => setForm({ ...form, hours_awarded: e.target.value })} className="w-full border rounded-xl px-3 py-2.5 bg-transparent" />
-          <button className="w-full sm:w-auto bg-blue-900 text-white px-5 py-3 sm:py-2.5 rounded-xl font-bold text-sm">Add</button>
+          <button disabled={addingOpp} className="w-full sm:w-auto bg-blue-900 text-white px-5 py-3 sm:py-2.5 rounded-xl font-bold text-sm disabled:opacity-70 inline-flex items-center justify-center gap-2 min-w-[70px]">
+            {addingOpp ? <ButtonSpinner label="Adding opportunity…" /> : "Add"}
+          </button>
         </form>
 
         <form onSubmit={logHours} className="card p-6 space-y-3">
@@ -328,7 +370,9 @@ export default function VolunteeringPanel() {
           <StudentSearchPicker onSelect={(s) => setLog({ ...log, student: s })} />
           <input placeholder="Event" value={log.event} onChange={(e) => setLog({ ...log, event: e.target.value })} className="w-full border rounded-xl px-3 py-2.5 bg-transparent" />
           <input type="number" step="0.5" placeholder="Hours" value={log.hours} onChange={(e) => setLog({ ...log, hours: e.target.value })} className="w-full border rounded-xl px-3 py-2.5 bg-transparent" />
-          <button className="w-full sm:w-auto bg-blue-900 text-white px-5 py-3 sm:py-2.5 rounded-xl font-bold text-sm">Log</button>
+          <button disabled={logging} className="w-full sm:w-auto bg-blue-900 text-white px-5 py-3 sm:py-2.5 rounded-xl font-bold text-sm disabled:opacity-70 inline-flex items-center justify-center gap-2 min-w-[70px]">
+            {logging ? <ButtonSpinner label="Logging hours…" /> : "Log"}
+          </button>
         </form>
       </div>
 
@@ -348,9 +392,9 @@ export default function VolunteeringPanel() {
             <option value="">Choose an opportunity...</option>
             {opps.map((o) => <option key={o.id} value={o.id}>{o.title} — {o.event_date}</option>)}
           </select>
-          <button onClick={copySelectedList} disabled={!copyOppId}
-            className="bg-blue-900 text-white px-5 py-3 sm:py-2.5 rounded-xl font-bold text-sm disabled:opacity-40 whitespace-nowrap">
-            {copied ? "Copied ✓" : "Copy list"}
+          <button onClick={copySelectedList} disabled={!copyOppId || copying}
+            className="bg-blue-900 text-white px-5 py-3 sm:py-2.5 rounded-xl font-bold text-sm disabled:opacity-40 whitespace-nowrap inline-flex items-center justify-center gap-2">
+            {copying ? <ButtonSpinner label="Copying…" /> : copied ? "Copied ✓" : "Copy list"}
           </button>
         </div>
         <p className="text-xs text-blue-700/60 dark:text-blue-300/60 mt-2">
@@ -377,13 +421,15 @@ export default function VolunteeringPanel() {
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <button onClick={() => viewApplicants(o.id)} className="text-xs font-bold border rounded-lg px-3 py-2">
-                    {openApplicants === o.id ? "Hide applicants" : "View applicants"}
+                  <button onClick={() => viewApplicants(o.id)} className="text-xs font-bold border rounded-lg px-3 py-2 inline-flex items-center gap-1.5">
+                    {loadingApplicants && openApplicants === o.id && !applicants[o.id] ? <ButtonSpinner label="Loading applicants…" /> : openApplicants === o.id ? "Hide applicants" : "View applicants"}
                   </button>
-                  <button onClick={() => toggleOpen(o)} className="text-xs font-bold border rounded-lg px-3 py-2">
-                    {o.applications_open ? "Close applications" : "Reopen"}
+                  <button onClick={() => toggleOpen(o)} disabled={busyOppId === o.id} className="text-xs font-bold border rounded-lg px-3 py-2 disabled:opacity-60 inline-flex items-center gap-1.5">
+                    {busyOppId === o.id && busyOppAction === "toggle" ? <ButtonSpinner label="Updating…" /> : o.applications_open ? "Close applications" : "Reopen"}
                   </button>
-                  <button onClick={() => remove(o.id)} className="text-xs font-bold text-bad px-3 py-2">Delete</button>
+                  <button onClick={() => remove(o.id)} disabled={busyOppId === o.id} className="text-xs font-bold text-bad px-3 py-2 disabled:opacity-60 inline-flex items-center gap-1.5">
+                    {busyOppId === o.id && busyOppAction === "delete" ? <ButtonSpinner label="Deleting…" /> : "Delete"}
+                  </button>
                 </div>
               </div>
 
@@ -414,9 +460,9 @@ export default function VolunteeringPanel() {
                                 <td className="text-blue-800 dark:text-blue-100">{a.event_hours || "—"}</td>
                                 <td className="font-black text-blue-700 dark:text-blue-200">{a.total_hours}</td>
                                 <td>
-                                  <button onClick={() => toggleSelected(o.id, a.appId, a.selected)}
-                                    className={`text-xs font-bold px-2.5 py-1.5 rounded-lg whitespace-nowrap ${a.selected ? "bg-ok text-white" : "border"}`}>
-                                    {a.selected ? "✓ Selected" : "Select"}
+                                  <button onClick={() => toggleSelected(o.id, a.appId, a.selected)} disabled={busyAppId === a.appId}
+                                    className={`text-xs font-bold px-2.5 py-1.5 rounded-lg whitespace-nowrap disabled:opacity-60 inline-flex items-center gap-1.5 ${a.selected ? "bg-ok text-white" : "border"}`}>
+                                    {busyAppId === a.appId ? <ButtonSpinner label="Updating…" /> : a.selected ? "✓ Selected" : "Select"}
                                   </button>
                                 </td>
                               </tr>
@@ -439,7 +485,7 @@ export default function VolunteeringPanel() {
       <div className="card p-6">
         <h3 className="font-black uppercase text-sm mb-1">Student hours</h3>
         <p className="text-xs text-blue-700/70 dark:text-blue-300/70 mb-4">Search a student to see every entry. Change a number and save it, or delete a wrong entry.</p>
-        <input placeholder="Search by name or school ID" onChange={(e) => lookupSearch(e.target.value)}
+        <input placeholder="Search by name or student ID" onChange={(e) => lookupSearch(e.target.value)}
           className="w-full border rounded-xl px-3 py-2.5 bg-transparent text-blue-900 dark:text-blue-100 placeholder:text-blue-900/40 dark:placeholder:text-blue-100/40" />
 
         {lookupResults.length > 0 && (
@@ -468,7 +514,11 @@ export default function VolunteeringPanel() {
               </p>
             </div>
 
-            {lookupHistory.length ? (
+            {loadingHistory ? (
+              <p className="text-xs text-blue-700/70 dark:text-blue-300/70 mt-3 inline-flex items-center gap-2">
+                <ButtonSpinner label="Loading hours…" /> Loading hours…
+              </p>
+            ) : lookupHistory.length ? (
               <div className="overflow-x-auto -mx-4 px-4 mt-3">
                 <table className="w-full text-xs min-w-[560px]">
                   <thead>
@@ -504,17 +554,17 @@ export default function VolunteeringPanel() {
                                 type="button"
                                 onClick={() => saveHours(h)}
                                 disabled={!changed || busyRow === h.id}
-                                className="text-xs font-bold px-2.5 py-1.5 rounded-lg bg-blue-900 text-white disabled:opacity-40 whitespace-nowrap"
+                                className="text-xs font-bold px-2.5 py-1.5 rounded-lg bg-blue-900 text-white disabled:opacity-40 whitespace-nowrap inline-flex items-center justify-center gap-1.5 min-w-[54px]"
                               >
-                                {busyRow === h.id ? "Saving…" : "Save"}
+                                {busyRow === h.id && busyAction === "save" ? <ButtonSpinner label="Saving…" /> : "Save"}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => deleteHours(h)}
                                 disabled={busyRow === h.id}
-                                className="text-xs font-bold px-2.5 py-1.5 rounded-lg border text-bad disabled:opacity-40 whitespace-nowrap"
+                                className="text-xs font-bold px-2.5 py-1.5 rounded-lg border text-bad disabled:opacity-40 whitespace-nowrap inline-flex items-center justify-center gap-1.5 min-w-[54px]"
                               >
-                                Delete
+                                {busyRow === h.id && busyAction === "delete" ? <ButtonSpinner label="Deleting…" /> : "Delete"}
                               </button>
                             </div>
                           </td>

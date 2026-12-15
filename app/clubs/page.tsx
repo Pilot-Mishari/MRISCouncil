@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import ButtonSpinner from "@/components/ButtonSpinner";
 
 export default function ClubsPage() {
   const supabase = supabaseBrowser();
@@ -8,6 +9,7 @@ export default function ClubsPage() {
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ club_name: "", description: "", founder: "", co_founder: "", applicant_name: "", applicant_school_id: "", contact: "" });
   const [status, setStatus] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     supabase.from("clubs").select("*").order("name").then(({ data }) => setClubs(data ?? []));
@@ -15,7 +17,10 @@ export default function ClubsPage() {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
+    setSubmitting(true);
     const { error } = await supabase.from("club_applications").insert(form);
+    setSubmitting(false);
     if (error) { setStatus(error.message); return; }
     setStatus("Application sent — the Clubs team will get back to you.");
     setForm({ club_name: "", description: "", founder: "", co_founder: "", applicant_name: "", applicant_school_id: "", contact: "" });
@@ -44,6 +49,9 @@ export default function ClubsPage() {
           <input placeholder="Your school ID" aria-label="Your school ID" autoComplete="off" value={form.applicant_school_id} onChange={(e) => setForm({ ...form, applicant_school_id: e.target.value })} className="w-full border rounded-xl px-3 py-2 bg-transparent" />
           <input placeholder="Contact (email or phone)" aria-label="Contact (email or phone)" autoComplete="off" value={form.contact} onChange={(e) => setForm({ ...form, contact: e.target.value })} className="w-full border rounded-xl px-3 py-2 bg-transparent" />
           {status && <p className="text-sm text-blue-700 dark:text-blue-300">{status}</p>}
+          <button disabled={submitting} className="bg-blue-900 text-white px-5 py-2.5 rounded-xl font-bold text-sm disabled:opacity-70 inline-flex items-center justify-center gap-2 min-w-[100px]">
+            {submitting ? <ButtonSpinner label="Submitting…" /> : "Submit application"}
+          </button>
         </form>
       )}
       {!showForm && status && <p className="mt-4 text-sm text-blue-700 dark:text-blue-300">{status}</p>}

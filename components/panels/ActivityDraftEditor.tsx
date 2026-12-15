@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { formatDateTime } from "@/lib/format";
 import { useFeedback } from "@/components/Feedback"
+import ButtonSpinner from "@/components/ButtonSpinner";
 import { clearDraft, loadDraft, saveDraft, type DraftData, type DraftFixture, type DraftTeam } from "@/lib/activity-drafts";
 
 /*
@@ -95,6 +96,7 @@ export default function ActivityDraftEditor({ activityId }: { activityId: string
   const [ready, setReady] = useState(false);
   const [shared, setShared] = useState(true);
   const [publishing, setPublishing] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const storedRef = useRef(false); // is there a saved draft we may need to delete?
 
@@ -245,12 +247,15 @@ export default function ActivityDraftEditor({ activityId }: { activityId: string
 
   /* ---------- publish / discard ---------- */
   const discard = async () => {
-        const ok = await confirm({ title: "Discard the draft?", message: "Everything goes back to what the public currently sees.", confirmLabel: "Discard draft", danger: true });
+    if (discarding || publishing) return;
+    const ok = await confirm({ title: "Discard the draft?", message: "Everything goes back to what the public currently sees.", confirmLabel: "Discard draft", danger: true });
     if (!ok) return;
+    setDiscarding(true);
     storedRef.current = false;
     await clearDraft(supabase, activityId, shared);
     setRescheduling(null);
     await load();
+    setDiscarding(false);
     setMessage({ kind: "ok", text: "Draft discarded." });
   };
 
@@ -356,8 +361,12 @@ export default function ActivityDraftEditor({ activityId }: { activityId: string
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p><span className="font-bold">Draft:</span> {summary}, not public yet.</p>
             <div className="flex gap-2">
-              <button onClick={discard} disabled={publishing} className="text-xs font-bold border rounded-lg px-3 py-1.5 disabled:opacity-50">Discard draft</button>
-              <button onClick={publish} disabled={publishing} className="text-xs font-bold bg-blue-900 text-white rounded-lg px-3 py-1.5 disabled:opacity-50">{publishing ? "Publishing…" : "Publish to public"}</button>
+              <button onClick={discard} disabled={publishing || discarding} className="text-xs font-bold border rounded-lg px-3 py-1.5 disabled:opacity-50 inline-flex items-center justify-center gap-1.5">
+                {discarding ? <ButtonSpinner label="Discarding draft…" /> : "Discard draft"}
+              </button>
+              <button onClick={publish} disabled={publishing || discarding} className="text-xs font-bold bg-blue-900 text-white rounded-lg px-3 py-1.5 disabled:opacity-50 inline-flex items-center justify-center gap-1.5">
+                {publishing ? <ButtonSpinner label="Publishing…" /> : "Publish to public"}
+              </button>
             </div>
           </div>
         ) : (

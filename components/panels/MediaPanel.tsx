@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import ButtonSpinner from "@/components/ButtonSpinner";
 
 type PhotoOfWeek = {
   id: string;
@@ -28,6 +29,8 @@ export default function MediaPanel() {
   const [published, setPublished] = useState(true);
   const [message, setMessage] = useState("");
   const [previewFailed, setPreviewFailed] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const resolvedUrl = toDirectImageUrl(imageUrl);
 
   const loadPhotos = useCallback(async () => {
@@ -52,12 +55,15 @@ export default function MediaPanel() {
       return;
     }
 
+    if (adding) return;
+    setAdding(true);
     const { error } = await supabase.from("photos_of_week").insert({
       image_url: resolvedUrl,
       caption,
       week_date: new Date(weekDate).toISOString(),
       published,
     });
+    setAdding(false);
 
     if (error) {
       setMessage(error.message);
@@ -73,13 +79,19 @@ export default function MediaPanel() {
   };
 
   const deletePhoto = async (id: string) => {
+    if (busyId) return;
+    setBusyId(id);
     await supabase.from("photos_of_week").delete().eq("id", id);
     await loadPhotos();
+    setBusyId(null);
   };
 
   const togglePublish = async (id: string, currentState: boolean) => {
+    if (busyId) return;
+    setBusyId(id);
     await supabase.from("photos_of_week").update({ published: !currentState }).eq("id", id);
     await loadPhotos();
+    setBusyId(null);
   };
 
   const fieldClass =
@@ -164,8 +176,8 @@ export default function MediaPanel() {
           </select>
         </label>
 
-        <button className="w-full bg-blue-900 text-white px-5 py-2.5 rounded-xl font-bold text-sm uppercase tracking-wider hover:bg-blue-800">
-          Add photo
+        <button disabled={adding} className="w-full bg-blue-900 text-white px-5 py-2.5 rounded-xl font-bold text-sm uppercase tracking-wider hover:bg-blue-800 disabled:opacity-70 inline-flex items-center justify-center gap-2">
+          {adding ? <ButtonSpinner label="Adding photo…" /> : "Add photo"}
         </button>
       </form>
 
@@ -205,16 +217,18 @@ export default function MediaPanel() {
                   <button
                     type="button"
                     onClick={() => togglePublish(photo.id, photo.published)}
-                    className="text-blue-600 font-bold text-xs"
+                    disabled={busyId === photo.id}
+                    className="text-blue-600 font-bold text-xs disabled:opacity-60 inline-flex items-center gap-1"
                   >
-                    {photo.published ? "Unpublish" : "Publish"}
+                    {busyId === photo.id ? <ButtonSpinner label="Updating…" /> : photo.published ? "Unpublish" : "Publish"}
                   </button>
                   <button
                     type="button"
                     onClick={() => deletePhoto(photo.id)}
-                    className="text-red-500 font-bold text-xs"
+                    disabled={busyId === photo.id}
+                    className="text-red-500 font-bold text-xs disabled:opacity-60 inline-flex items-center gap-1"
                   >
-                    Delete
+                    {busyId === photo.id ? <ButtonSpinner label="Deleting…" /> : "Delete"}
                   </button>
                 </div>
               </div>

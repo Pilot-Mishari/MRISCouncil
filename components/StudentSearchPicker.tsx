@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { useFeedback } from "@/components/Feedback"
+import ButtonSpinner from "@/components/ButtonSpinner";
 
 type Student = { id: string; school_id: string; full_name: string; class_name: string | null };
 
@@ -12,6 +13,7 @@ export default function StudentSearchPicker({ onSelect }: { onSelect: (s: Studen
   const [results, setResults] = useState<Student[]>([]);
   const [searched, setSearched] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ school_id: "", full_name: "", class_name: "" });
 
   const search = async (value: string) => {
@@ -48,12 +50,21 @@ export default function StudentSearchPicker({ onSelect }: { onSelect: (s: Studen
     onSelect(s);
   };
 
-  const addStudent = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const addStudent = async () => {
+    if (adding) return;
+    const fullName = form.full_name.trim();
+    const className = form.class_name.trim();
+    if (!fullName) { notify("Full name is required.", "error"); return; }
+    if (!className) { notify("Class is required.", "error"); return; }
+    // Student ID is optional. Use a temporary code until staff fix it.
+    const schoolId = form.school_id.trim() ||
+      `TMP-${(globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`).replace(/-/g, "").slice(0, 8).toUpperCase()}`;
+    setAdding(true);
     const { data, error } = await supabase.from("students").insert({
-      school_id: form.school_id.trim(), full_name: form.full_name.trim(),
-      class_name: form.class_name.trim() || null,
+      school_id: schoolId, full_name: fullName,
+      class_name: className,
     }).select().single();
+    setAdding(false);
     if (error) { notify(error.message, "error"); return; }
     pick(data as Student);
     setShowAdd(false);
@@ -74,18 +85,20 @@ export default function StudentSearchPicker({ onSelect }: { onSelect: (s: Studen
           {results.length === 0 && !showAdd && (
             <button type="button" onClick={() => { setShowAdd(true); setForm((f) => ({ ...f, full_name: q })); }}
               className="w-full text-left px-3 py-2 text-blue-600 font-bold text-sm">
-              + No match — add "{q}"
+              + No match — add &quot;{q}&quot;
             </button>
           )}
         </div>
       )}
       {showAdd && (
-        <form onSubmit={addStudent} className="mt-2 card p-4 space-y-2">
-          <input placeholder="School ID" required value={form.school_id} onChange={(e) => setForm({ ...form, school_id: e.target.value })} className="w-full border rounded-lg px-3 py-2 bg-transparent" />
+        <div className="mt-2 card p-4 space-y-2">
+          <input placeholder="Student ID (optional)" value={form.school_id} onChange={(e) => setForm({ ...form, school_id: e.target.value })} className="w-full border rounded-lg px-3 py-2 bg-transparent" />
           <input placeholder="Full name" required value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} className="w-full border rounded-lg px-3 py-2 bg-transparent" />
-          <input placeholder="Class (optional)" value={form.class_name} onChange={(e) => setForm({ ...form, class_name: e.target.value })} className="w-full border rounded-lg px-3 py-2 bg-transparent" />
-          <button className="bg-blue-900 text-white px-4 py-2 rounded-lg text-sm font-bold">Add student</button>
-        </form>
+          <input placeholder="Class" required value={form.class_name} onChange={(e) => setForm({ ...form, class_name: e.target.value })} className="w-full border rounded-lg px-3 py-2 bg-transparent" />
+          <button type="button" onClick={addStudent} disabled={adding} className="bg-blue-900 text-white px-4 py-2 rounded-lg text-sm font-bold disabled:opacity-70 inline-flex items-center justify-center gap-2">
+            {adding ? <ButtonSpinner label="Adding student…" /> : "Add student"}
+          </button>
+        </div>
       )}
     </div>
   );
